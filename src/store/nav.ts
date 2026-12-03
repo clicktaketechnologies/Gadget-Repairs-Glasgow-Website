@@ -34,7 +34,8 @@ export type AdminPage =
   | "admin-media"
   | "admin-email"
   | "admin-code"
-  | "admin-settings";
+  | "admin-settings"
+  | "admin-versions";
 
 export type Route =
   | { kind: "public"; page: PublicPage; param?: string }
@@ -99,6 +100,7 @@ export function pathToRoute(pathname: string): Route {
       "admin-email",
       "admin-code",
       "admin-settings",
+      "admin-versions",
     ];
     if (validAdmin.includes(adminPage)) {
       return { kind: "admin", page: adminPage };

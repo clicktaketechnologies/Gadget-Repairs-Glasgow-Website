@@ -16,6 +16,7 @@ import { BrandingModule } from "./modules/BrandingModule";
 import { EmailModule } from "./modules/EmailModule";
 import { CodeModule } from "./modules/CodeModule";
 import { SettingsModule } from "./modules/SettingsModule";
+import { VersionsModule } from "./modules/VersionsModule";
 
 export function AdminApp() {
   const adminToken = useNav((s) => s.adminToken);
@@ -67,6 +68,9 @@ export function AdminApp() {
       break;
     case "admin-settings":
       content = <SettingsModule />;
+      break;
+    case "admin-versions":
+      content = <VersionsModule />;
       break;
     default:
       content = <OverviewModule />;

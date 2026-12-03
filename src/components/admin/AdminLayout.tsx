@@ -23,6 +23,7 @@ import {
   LogOut,
   Menu,
   Hammer,
+  GitBranch,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -56,6 +57,7 @@ const NAV_GROUPS: NavGroup[] = [
       { page: "admin-email", label: "Email", icon: Mail },
       { page: "admin-code", label: "Custom Code", icon: Code2 },
       { page: "admin-settings", label: "Settings", icon: KeyRound },
+      { page: "admin-versions", label: "Versions & Releases", icon: GitBranch },
     ],
   },
 ];
@@ -74,6 +76,7 @@ const PAGE_TITLES: Record<AdminPage, string> = {
   "admin-email": "Email Settings",
   "admin-code": "Custom Code",
   "admin-settings": "Settings",
+  "admin-versions": "Versions & Releases",
 };
 
 export function AdminLayout({ children }: { children: React.ReactNode }) {

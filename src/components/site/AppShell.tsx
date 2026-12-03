@@ -8,6 +8,7 @@ import { STATIC_BRANDING, STATIC_SETTINGS } from "./staticData";
 import { SeoHead } from "@/components/seo/SeoHead";
 import { PublicSite } from "./PublicSite";
 import { AdminApp } from "@/components/admin/AdminApp";
+import { VersionSync } from "./VersionSync";
 
 export function AppShell() {
   const route = useNav((s) => s.route);
@@ -50,6 +51,7 @@ export function AppShell() {
 
   return (
     <>
+      <VersionSync />
       <SeoHead />
       {route.kind === "admin" ? <AdminApp /> : <PublicSite />}
     </>
