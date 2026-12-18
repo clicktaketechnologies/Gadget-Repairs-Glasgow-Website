@@ -74,6 +74,7 @@ export function TrackPage() {
   const [loading, setLoading] = useState(false);
   const [booking, setBooking] = useState<Booking | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
 
   const handleTrack = async (e?: React.FormEvent, override?: string) => {
     e?.preventDefault();
@@ -101,6 +102,7 @@ export function TrackPage() {
     setLoading(true);
     setBooking(null);
     setNotFound(false);
+    setUnavailable(false);
 
     // Primary source: the backend API (Turso-backed bookings storage).
     // Cross-origin requests are CORS-enabled by the backend middleware.
@@ -111,15 +113,24 @@ export function TrackPage() {
       );
       const contentType = res.headers.get("content-type") || "";
       if (!contentType.includes("application/json")) {
-        // API not available (static hosting without backend)
-        setNotFound(true);
-        toast.error("Ticket not found. Check your ticket ID and try again.");
+        // API not reachable / not the backend (e.g. static hosting without server)
+        setUnavailable(true);
+        toast.error("Tracking is temporarily unavailable. Please try again shortly.");
+        setLoading(false);
         return;
       }
       const data = await res.json();
       if (!res.ok) {
+        if (res.status === 503 || res.status >= 500) {
+          // Backend/storage temporarily unavailable — NOT the same as "no such ticket"
+          setUnavailable(true);
+          toast.error(data.error || "Tracking is temporarily unavailable. Please try again shortly.");
+          setLoading(false);
+          return;
+        }
         setNotFound(true);
         toast.error(data.error || "Ticket not found.");
+        setLoading(false);
         return;
       }
       setBooking(data.booking as Booking);
@@ -140,8 +151,10 @@ export function TrackPage() {
       }
     } catch {}
 
-    setNotFound(true);
-    toast.error("Ticket not found. Check your ticket ID and try again.");
+    // Network was unreachable and no device-local copy exists — the honest
+    // message is "unavailable", not "not found" (we couldn't actually check).
+    setUnavailable(true);
+    toast.error("Tracking is temporarily unavailable. Please try again shortly.");
     setLoading(false);
   };
 
@@ -264,6 +277,31 @@ export function TrackPage() {
                 <p className="text-sm text-zinc-600 mt-1">
                   We couldn't find a booking with that ticket ID. Please check
                   and try again, or call us on{" "}
+                  <a
+                    href={`tel:${phoneDigits}`}
+                    className="text-blue-700 underline"
+                  >
+                    {phone}
+                  </a>
+                  .
+                </p>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Tracking temporarily unavailable (backend/storage down) */}
+          {unavailable && !notFound && !booking && (
+            <Card className="mt-5 border-amber-200">
+              <CardContent className="p-8 text-center">
+                <div className="size-12 rounded-full bg-amber-100 text-amber-700 inline-flex items-center justify-center mx-auto mb-3">
+                  <AlertCircle className="size-6" />
+                </div>
+                <h2 className="font-bold text-zinc-900">
+                  Tracking is temporarily unavailable
+                </h2>
+                <p className="text-sm text-zinc-600 mt-1">
+                  Our booking system is briefly offline. Please try again in a
+                  few minutes, or call us on{" "}
                   <a
                     href={`tel:${phoneDigits}`}
                     className="text-blue-700 underline"
