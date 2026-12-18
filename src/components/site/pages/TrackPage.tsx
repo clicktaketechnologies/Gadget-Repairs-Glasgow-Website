@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { apiUrl } from "@/lib/api-base";
@@ -23,7 +23,7 @@ import { Section } from "@/components/site/Section";
 import { useNav } from "@/store/nav";
 import { telDigits, fmtDateTime } from "../lib";
 import { cn } from "@/lib/utils";
-import { supabaseFetchByTicket, isSupabaseConfigured } from "@/lib/supabase-client";
+
 
 const EXAMPLE_TICKETS = ["GD-1024", "GD-2317", "GD-4501", "GD-6892"];
 
@@ -70,13 +70,30 @@ export function TrackPage() {
   const phoneDigits = telDigits(phone);
 
   const [ticketInput, setTicketInput] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
   const [booking, setBooking] = useState<Booking | null>(null);
   const [notFound, setNotFound] = useState(false);
 
   const handleTrack = async (e?: React.FormEvent, override?: string) => {
     e?.preventDefault();
-    const tid = (override ?? ticketInput).trim().toUpperCase();
+    // Read the ticket ID from the most live source available, in order:
+    //   1. explicit override (example buttons)
+    //   2. the ref-bound input
+    //   3. the form's own input element (via the submit event)
+    //   4. React state
+    // This makes the submit immune to stale-state/ref races between the
+    // SSR'd DOM and the client tree (previously caused intermittent
+    // "Please enter your ticket ID" errors with text already in the box).
+    const formEl = e?.currentTarget as HTMLFormElement | undefined;
+    const raw = (
+      override ??
+      inputRef.current?.value ??
+      formEl?.querySelector<HTMLInputElement>("input")?.value ??
+      ticketInput
+    ).trim();
+    const tid = raw.toUpperCase();
+    if (tid !== ticketInput) setTicketInput(tid);
     if (!tid) {
       toast.error("Please enter your ticket ID.");
       return;
@@ -85,34 +102,8 @@ export function TrackPage() {
     setBooking(null);
     setNotFound(false);
 
-    // First: try Supabase (shared cloud database — works across all devices)
-    if (isSupabaseConfigured()) {
-      const supaBooking = await supabaseFetchByTicket(tid);
-      if (supaBooking) {
-        setBooking(supaBooking as unknown as Booking);
-        toast.success("Booking found!");
-        setLoading(false);
-        return;
-      }
-    }
-
-    // Second: check localStorage for locally-created bookings.
-    // Public bookings (submitted via the website form) live in grg-public-bookings,
-    // admin-created bookings live in grg-admin-bookings — check both.
-    try {
-      const publicStored = JSON.parse(localStorage.getItem("grg-public-bookings") || "[]");
-      const adminStored = JSON.parse(localStorage.getItem("grg-admin-bookings") || "[]");
-      const merged = [...publicStored, ...adminStored];
-      const localBooking = merged.find((b: any) => (b.ticketId || "").toUpperCase() === tid);
-      if (localBooking) {
-        setBooking(localBooking as Booking);
-        toast.success("Booking found!");
-        setLoading(false);
-        return;
-      }
-    } catch {}
-
-    // Then: try the API
+    // Primary source: the backend API (Turso-backed bookings storage).
+    // Cross-origin requests are CORS-enabled by the backend middleware.
     try {
       const res = await fetch(
         apiUrl(`/api/public/track?ticketId=${encodeURIComponent(tid)}`),
@@ -120,7 +111,7 @@ export function TrackPage() {
       );
       const contentType = res.headers.get("content-type") || "";
       if (!contentType.includes("application/json")) {
-        // API not available (Firebase 404)
+        // API not available (static hosting without backend)
         setNotFound(true);
         toast.error("Ticket not found. Check your ticket ID and try again.");
         return;
@@ -133,13 +124,52 @@ export function TrackPage() {
       }
       setBooking(data.booking as Booking);
       toast.success("Booking found!");
+      return;
     } catch {
-      setNotFound(true);
-      toast.error("Ticket not found. Check your ticket ID and try again.");
-    } finally {
-      setLoading(false);
+      // Network error — fall through to the offline device-local check
     }
+
+    // Offline fallback: check localStorage for bookings created on this device.
+    try {
+      const publicStored = JSON.parse(localStorage.getItem("grg-public-bookings") || "[]");
+      const localBooking = publicStored.find((b: any) => (b.ticketId || "").toUpperCase() === tid);
+      if (localBooking) {
+        setBooking(localBooking as Booking);
+        toast.warning("Found on this device (offline) — the server could not be reached.");
+        return;
+      }
+    } catch {}
+
+    setNotFound(true);
+    toast.error("Ticket not found. Check your ticket ID and try again.");
+    setLoading(false);
   };
+
+  // Stable reference so the document-level submit listener below always
+  // invokes the latest handler without re-binding on every keystroke.
+  const handleTrackRef = useRef(handleTrack);
+  useEffect(() => {
+    handleTrackRef.current = handleTrack;
+  });
+
+  // The track form may be mounted through different render passes (SSR shell
+  // + client route swap), so React's per-element submit binding is not always
+  // reliable in this app. A document-level CAPTURE listener catches the
+  // submit event no matter which copy of the form fired it, reads the value
+  // from THAT form's input, and routes it through the normal handler.
+  // The React onSubmit prop is intentionally NOT set on the form to avoid
+  // double handling.
+  useEffect(() => {
+    const onDocSubmit = (ev: Event) => {
+      const target = ev.target as HTMLFormElement | null;
+      if (!target || target.id !== "track-form") return;
+      ev.preventDefault();
+      const raw = target.querySelector<HTMLInputElement>("input")?.value ?? "";
+      handleTrackRef.current(undefined, raw);
+    };
+    document.addEventListener("submit", onDocSubmit, true);
+    return () => document.removeEventListener("submit", onDocSubmit, true);
+  }, []);
 
   const currentStepIndex = booking
     ? STATUS_STEPS.findIndex((s) => s.key === booking.status)
@@ -177,13 +207,15 @@ export function TrackPage() {
           <Card className="border-zinc-200">
             <CardContent className="p-5 sm:p-6">
               <form
-                onSubmit={handleTrack}
+                id="track-form"
                 className="flex flex-col sm:flex-row gap-3"
               >
                 <div className="flex-1 relative min-w-0">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-zinc-400" />
                   <Input
+                    ref={inputRef}
                     value={ticketInput}
+                    aria-label="Repair ticket ID"
                     onChange={(e) =>
                       setTicketInput(e.target.value.toUpperCase())
                     }

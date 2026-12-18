@@ -25,7 +25,6 @@ import { Section } from "@/components/site/Section";
 import { STATIC_BRANDING, STATIC_SERVICES } from "../staticData";
 import { useNav } from "@/store/nav";
 import { parseJson, telDigits, type HoursEntry } from "../lib";
-import { supabaseInsertBooking, isSupabaseConfigured } from "@/lib/supabase-client";
 
 export function ContactPage() {
   const branding = useNav((s) => s.branding);
@@ -94,20 +93,38 @@ export function ContactPage() {
       bookingTime: form.bookingTime || "10:30",
     };
 
-    // STEP 1: Try to save directly to Supabase (shared cloud database).
-    // If this succeeds, ALL devices (admin, customer, other phones) can see it.
-    if (isSupabaseConfigured()) {
-      const inserted = await supabaseInsertBooking(bookingData);
-      if (inserted) {
-        setTicketId(inserted.ticketId || newTicketId);
-        toast.success(`Booking received! Your ticket ID is ${inserted.ticketId || newTicketId}`);
+    // STEP 1: Submit to the backend API (Turso-backed storage — persistent,
+    // visible to the admin panel and ticket tracking on every device).
+    try {
+      const res = await fetch(apiUrl("/api/public/bookings"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(bookingData),
+      });
+      const contentType = res.headers.get("content-type") || "";
+      const data = contentType.includes("application/json")
+        ? await res.json().catch(() => ({}))
+        : null;
+      if (res.ok && data?.booking?.ticketId) {
+        setTicketId(data.booking.ticketId);
+        toast.success(`Booking received! Your ticket ID is ${data.booking.ticketId}`);
         setSubmitting(false);
         return;
       }
-      // If Supabase insert failed, fall through to localStorage fallback
+      if (res.status >= 400 && res.status < 500) {
+        // Validation / request problem — do not fake success
+        toast.error(data?.error || "We could not submit your booking. Please check the form and try again.");
+        setSubmitting(false);
+        return;
+      }
+      // 5xx / unknown — fall through to offline save below
+    } catch {
+      // Network unreachable — fall through to offline save below
     }
 
-    // STEP 2: Fallback — save to localStorage (per-browser only)
+    // STEP 2: The server could not be reached — keep the booking on this
+    // device so it can be synced/tracked later, and tell the customer the
+    // truth (no fake ticket confirmation).
     const booking = {
       id: `pub-${Date.now()}`,
       ...bookingData,
@@ -121,27 +138,11 @@ export function ContactPage() {
       localStorage.setItem("grg-public-bookings", JSON.stringify(existing));
     } catch {}
 
-    // STEP 3: Also try the backend API (Render) as a secondary sync
-    try {
-      const res = await fetch(apiUrl("/api/public/bookings"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
-      });
-      const contentType = res.headers.get("content-type") || "";
-      if (contentType.includes("application/json")) {
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.booking?.ticketId) {
-          setTicketId(data.booking.ticketId);
-          toast.success(`Booking received! Your ticket ID is ${data.booking.ticketId}`);
-          setSubmitting(false);
-          return;
-        }
-      }
-    } catch {}
-
     setTicketId(newTicketId);
-    toast.success(`Booking received! Your ticket ID is ${newTicketId}`);
+    toast.warning(
+      "Your booking was saved on this device, but our server could not be reached. Please call us to confirm your booking.",
+      { duration: 8000 }
+    );
     setSubmitting(false);
   };
 

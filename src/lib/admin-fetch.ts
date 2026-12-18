@@ -21,7 +21,7 @@ export async function adminFetch(
   }
   if (token) headers["Authorization"] = `Bearer ${token}`;
 
-  const res = await fetch(apiUrl(url), { ...opts, headers });
+  const res = await fetch(apiUrl(url), { ...opts, headers, cache: "no-store" });
 
   if (res.status === 401) {
     useNav.getState().clearAdminAuth();
@@ -35,11 +35,12 @@ export async function adminFetch(
 
 /**
  * adminJson — convenience wrapper that returns the parsed JSON body.
- * Throws on non-2xx responses (after showing a toast).
+ * Throws on non-2xx responses (after showing a toast unless silent).
  */
 export async function adminJson<T = any>(
   url: string,
-  opts: RequestInit = {}
+  opts: RequestInit = {},
+  config: { silent?: boolean } = {}
 ): Promise<T> {
   const res = await adminFetch(url, opts);
   const text = await res.text();
@@ -54,11 +55,13 @@ export async function adminJson<T = any>(
   if (!res.ok) {
     const msg = data?.error || data?.message || `Request failed (${res.status})`;
     // Don't show toast for 404 (API not available on Firebase static export)
-    // or 401 (handled above) — the calling module's .catch() will use fallback data
-    if (res.status !== 404 && res.status !== 401) {
+    // or 401 (handled above) — the calling module's .catch() will handle them.
+    if (!config.silent && res.status !== 404 && res.status !== 401) {
       toast.error(msg);
     }
-    throw new Error(msg);
+    const err = new Error(msg) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
   }
   return data as T;
 }

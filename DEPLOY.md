@@ -125,11 +125,70 @@ bun run dev            # http://localhost:3000
 
 ---
 
+## 5b. Bookings Storage on Turso (libSQL)
+
+Bookings use **Turso** (libSQL) as their single source of truth — separate from
+the Prisma/Supabase database that stores admin auth, services, reviews and blog
+content. This makes bookings fully independent: even if Postgres is
+misconfigured, the booking form, admin bookings panel, trash and ticket
+tracking keep working.
+
+### Setup
+
+1. Install the CLI: `curl -sSfL https://get.tur.so/install.sh | bash` then `turso auth login`.
+2. The database already exists:
+   `libsql://gadgetrepairsglasgow-techrepairglasgow.aws-eu-west-1.turso.io` (location `aws-eu-west-1`).
+3. Create/rotate an auth token:
+   ```bash
+   turso db tokens create gadgetrepairsglasgow-techrepairglasgow
+   ```
+4. Set `TURSO_AUTH_TOKEN` in **Render Dashboard → gadget-repairs-glasgow → Environment**.
+   Do NOT put the token in the committed `.env` — the Docker CMD force-loads
+   `.env` and would override dashboard values for duplicated keys.
+5. Redeploy. The `bookings` table + indexes are created automatically on the
+   first API call (idempotent `CREATE TABLE IF NOT EXISTS`).
+
+### Migrating existing bookings (Supabase → Turso)
+
+Safe + idempotent (re-runs skip unchanged rows and never overwrite newer
+Turso-side edits, so rows trashed after an earlier migration are not
+resurrected):
+
+```bash
+# From any machine with repo access — source = Supabase, target = Turso:
+DATABASE_URL="postgresql://...supabase..." \
+TURSO_DATABASE_URL="libsql://gadgetrepairsglasgow-techrepairglasgow.aws-eu-west-1.turso.io" \
+TURSO_AUTH_TOKEN="<token>" \
+bun scripts/migrate-bookings-to-turso.ts
+
+# Preview without writing: add --dry-run
+# Alternative JSON source: add --from-file bookings-export.json
+```
+
+### How freshness works
+
+libSQL has no built-in push subscriptions, so the admin bookings panel uses:
+- **30s polling** while the tab is visible
+- **refetch on tab visibility / window focus**
+- **immediate optimistic update after every mutation**, reconciled by a
+  server refetch
+- **`Cache-Control: no-store`** on every bookings read/write route
+
+### Health check
+
+`GET /api/health` reports `storage.mode` (`remote` / `local-file`),
+`storage.connected` and booking counts. If `TURSO_AUTH_TOKEN` is missing in
+production, booking APIs return a descriptive 500 (no silent failures).
+
+---
+
 ## 6. Environment Variables
 
 | Variable | Where | Example |
 |----------|-------|---------|
 | `DATABASE_URL` | Render + local `.env` + GitHub secret | `postgresql://...supabase.com:5432/postgres` |
+| `TURSO_DATABASE_URL` | Render + local `.env` | `libsql://gadgetrepairsglasgow-techrepairglasgow.aws-eu-west-1.turso.io` |
+| `TURSO_AUTH_TOKEN` | **Render dashboard only** (never committed) | `eyJ...` |
 | `NEXT_PUBLIC_SITE_URL` | Render | `https://www.gadgetrepairsglasgow.co.uk` |
 | `NODE_ENV` | Render | `production` |
 | `FIREBASE_SERVICE_ACCOUNT` | GitHub secret | JSON |

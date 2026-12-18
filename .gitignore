@@ -52,3 +52,8 @@ prompt
 server.log
 # Skills directory
 /skills/
+# Local libSQL dev fallback DB (bookings)
+db/turso-bookings.db*
+
+# but allow the example template
+!.env.example

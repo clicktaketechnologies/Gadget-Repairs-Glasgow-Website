@@ -1,15 +1,33 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { setCorsHeaders, getOrigin } from "@/lib/cors";
+import { getOrigin } from "@/lib/cors";
+import { jsonNoStore } from "@/lib/http";
 import { requireAdmin } from "@/lib/auth";
+import { getBookingById, type BookingDTO } from "@/lib/bookings-store";
 
+// POST /api/admin/sent-emails — queue/send a customer email for a booking.
+// The booking is looked up in Turso (bookings storage); SMTP settings stay
+// in the Prisma database.
 export async function POST(req: NextRequest) {
+  const origin = getOrigin(req);
   const auth = await requireAdmin();
-  if (!auth.ok) return setCorsHeaders(NextResponse.json({ error: auth.error }, { status: 401 }), getOrigin(req));
-  const { bookingId, subject, body } = await req.json();
-  const booking = await db.booking.findUnique({ where: { id: bookingId } });
-  if (!booking) return setCorsHeaders(NextResponse.json({ error: "Booking not found" }, { status: 404 }), getOrigin(req));
-  const settings = await db.emailSettings.findUnique({ where: { id: "singleton" } });
+  if (!auth.ok) return jsonNoStore({ error: auth.error }, { status: 401 }, origin);
+  const { bookingId, subject, body } = await req.json().catch(() => ({}));
+
+  let booking: BookingDTO | null = null;
+  try {
+    booking = await getBookingById(String(bookingId || ""));
+  } catch (err: any) {
+    console.error("[admin/sent-emails] booking lookup failed:", err?.message || err);
+    return jsonNoStore(
+      { error: "Could not look up the booking — bookings storage unavailable." },
+      { status: 503 },
+      origin
+    );
+  }
+  if (!booking) return jsonNoStore({ error: "Booking not found" }, { status: 404 }, origin);
+
+  const settings = await db.emailSettings.findUnique({ where: { id: "singleton" } }).catch(() => null);
   let status = "queued";
   if (settings && settings.enabled && settings.host && settings.user) {
     try {
@@ -23,7 +41,7 @@ export async function POST(req: NextRequest) {
         to: booking.email,
         subject: subject || `Update on your repair ${booking.ticketId}`,
         text: body,
-        html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto">${body.replace(/\n/g, "<br>")}</div>`,
+        html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto">${String(body || "").replace(/\n/g, "<br>")}</div>`,
       });
       status = "sent";
     } catch { status = "failed"; }
@@ -31,5 +49,5 @@ export async function POST(req: NextRequest) {
   await db.sentEmail.create({
     data: { toEmail: booking.email, subject: subject || `Update on your repair ${booking.ticketId}`, body, status, relatedBookingId: booking.id },
   });
-  return setCorsHeaders(NextResponse.json({ message: status === "sent" ? "Email sent" : status === "failed" ? "Email failed to send" : "Email queued (SMTP not enabled)", status }), getOrigin(req));
+  return jsonNoStore({ message: status === "sent" ? "Email sent" : status === "failed" ? "Email failed to send" : "Email queued (SMTP not enabled)", status }, { status: 200 }, origin);
 }

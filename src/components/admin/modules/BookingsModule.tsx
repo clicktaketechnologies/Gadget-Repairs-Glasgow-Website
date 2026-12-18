@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -60,13 +60,6 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { adminJson } from "@/lib/admin-fetch";
 import { fmtDateTime } from "@/lib/utils2";
 import {
-  supabaseFetchBookings,
-  supabaseUpdateBooking,
-  supabaseDeleteBooking,
-  isSupabaseConfigured,
-  type SupabaseBooking,
-} from "@/lib/supabase-client";
-import {
   Search,
   Download,
   Eye,
@@ -86,6 +79,9 @@ import {
   Wrench,
   PackageCheck,
   Ban,
+  AlertTriangle,
+  RefreshCw,
+  Database,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -106,7 +102,7 @@ const BULK_STATUS_OPTIONS = [
   "Cancelled",
 ];
 
-interface Booking {
+export interface Booking {
   id: string;
   ticketId: string;
   customerName: string;
@@ -124,6 +120,9 @@ interface Booking {
   source: string;
   bookingDate: string | null;
   bookingTime: string | null;
+  isTrashed?: boolean;
+  trashedAt?: string | null;
+  deletedAt?: string | null;
   createdAt: string;
   updatedAt?: string;
 }
@@ -138,94 +137,11 @@ interface SentEmail {
   status: "queued";
 }
 
-const STORAGE_KEY = "grg-admin-bookings";
-const PUBLIC_KEY = "grg-public-bookings";
-const TRASH_KEY = "grg-admin-bookings-trash";
 const SENT_EMAILS_KEY = "grg-admin-sent-emails";
 
-// No demo/fallback bookings — the admin only shows REAL data from the API
-// or localStorage. When there are no bookings, an empty state is shown.
-
-// Demo/fallback booking IDs that should never be treated as real data.
-const DEMO_IDS = new Set(["b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8"]);
-const DEMO_TICKETS = new Set(["GD-1024", "GD-1025", "GD-1026", "GD-1027", "GD-1028"]);
-function isDemoBooking(b: any): boolean {
-  if (!b || typeof b !== "object") return true;
-  if (DEMO_IDS.has(b.id)) return true;
-  if (DEMO_TICKETS.has(b.ticketId)) return true;
-  if (typeof b.id === "string" && /^[a-z]\d$/.test(b.id)) return true;
-  return false;
-}
-
-function loadFromStorage(): Booking[] | null {
-  if (typeof window === "undefined") return null;
-  try {
-    // Read admin bookings (filter out any stale demo data)
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const adminBookings = raw
-      ? (JSON.parse(raw) as any[]).filter((b) => !isDemoBooking(b))
-      : [];
-
-    // Also read public bookings (submitted via the website booking form)
-    const publicRaw = localStorage.getItem(PUBLIC_KEY);
-    const publicBookings = publicRaw
-      ? (JSON.parse(publicRaw) as any[]).filter((b) => !isDemoBooking(b))
-      : [];
-
-    // Merge: public bookings first (most recent), then admin bookings (dedup by id)
-    const adminIds = new Set(adminBookings.map((b: any) => b.id));
-    const merged = [
-      ...publicBookings.filter((b: any) => !adminIds.has(b.id)),
-      ...adminBookings,
-    ];
-
-    if (Array.isArray(merged) && merged.length > 0) return merged;
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function saveToStorage(bookings: Booking[]) {
-  if (typeof window === "undefined") return;
-  try {
-    // Never persist demo/fallback bookings to localStorage — they are
-    // in-memory only and should not leak across devices or refreshes.
-    const real = bookings.filter((b) => !isDemoBooking(b));
-
-    // Save admin bookings (exclude public ones by id prefix)
-    const adminOnly = real.filter((b) => !b.id.startsWith("pub-"));
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(adminOnly));
-
-    // Only update public bookings if there are any in the current list
-    // (don't remove the public key — public bookings might exist outside this list)
-    const publicBookings = real.filter((b) => b.id.startsWith("pub-"));
-    if (publicBookings.length > 0) {
-      localStorage.setItem(PUBLIC_KEY, JSON.stringify(publicBookings));
-    }
-    // NEVER removeItem(PUBLIC_KEY) — it would delete customer submissions
-  } catch {}
-}
-
-function loadTrashFromStorage(): Booking[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(TRASH_KEY);
-    const arr = raw ? JSON.parse(raw) : [];
-    // Filter out any demo/fallback data that might have leaked into trash
-    return Array.isArray(arr) ? arr.filter((b: any) => !isDemoBooking(b)) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveTrashToStorage(trash: Booking[]) {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(TRASH_KEY, JSON.stringify(trash));
-  } catch {}
-}
-
+// Bookings are stored in Turso via the backend API — this module no longer
+// keeps a localStorage copy of bookings (that was the source of stale data).
+// Only queued customer emails remain device-local (SMTP relay queue).
 function saveSentEmail(email: SentEmail) {
   if (typeof window === "undefined") return;
   try {
@@ -236,11 +152,18 @@ function saveSentEmail(email: SentEmail) {
   } catch {}
 }
 
+const POLL_INTERVAL_MS = 30_000;
+
 export function BookingsModule() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [trash, setTrash] = useState<Booking[]>([]);
+  const [counts, setCounts] = useState<{ active: number; trashed: number }>({
+    active: 0,
+    trashed: 0,
+  });
   const [view, setView] = useState<"active" | "trash">("active");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<string>("all");
   const [selected, setSelected] = useState<Booking | null>(null);
@@ -253,6 +176,7 @@ export function BookingsModule() {
   const [sending, setSending] = useState(false);
   const [permanentDeleteOpen, setPermanentDeleteOpen] = useState(false);
   const [permanentDeleteTarget, setPermanentDeleteTarget] = useState<Booking | null>(null);
+  const [permanentDeleting, setPermanentDeleting] = useState(false);
 
   // Editable form fields
   const [editStatus, setEditStatus] = useState<string>("Pending");
@@ -262,127 +186,75 @@ export function BookingsModule() {
   const [replySubject, setReplySubject] = useState("");
   const [replyBody, setReplyBody] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // Guards against out-of-order responses (polling + focus refetch + filters)
+  const loadSeq = useRef(0);
+  const firstLoadDone = useRef(false);
 
-    // STEP 1: Try Supabase first (shared cloud database — all devices see same data)
-    if (isSupabaseConfigured()) {
-      const supaBookings = await supabaseFetchBookings();
-      if (supaBookings.length > 0) {
-        const mapped: Booking[] = supaBookings.map((b: SupabaseBooking) => ({
-          id: b.id || `supa-${b.ticketId}`,
-          ticketId: b.ticketId,
-          customerName: b.customerName,
-          email: b.email,
-          phone: b.phone,
-          deviceType: b.deviceType,
-          deviceModel: b.deviceModel,
-          issue: b.issue,
-          needsCollection: b.needsCollection,
-          collectionAddr: b.collectionAddr,
-          status: b.status,
-          technicianNotes: b.technicianNotes,
-          quotedPrice: b.quotedPrice,
-          finalPrice: b.finalPrice,
-          source: b.source,
-          bookingDate: b.bookingDate,
-          bookingTime: b.bookingTime,
-          createdAt: b.createdAt || new Date().toISOString(),
-          updatedAt: b.updatedAt,
-        }));
-        setBookings(mapped);
-        setLoading(false);
-        return;
-      }
-    }
-
-    // STEP 2: Try the Render backend API
-    try {
+  const load = useCallback(
+    async (opts: { silent?: boolean } = {}) => {
+      const seq = ++loadSeq.current;
+      if (!opts.silent || !firstLoadDone.current) setLoading(true);
       const params = new URLSearchParams();
       if (q) params.set("q", q);
       if (status !== "all") params.set("status", status);
-      const data = await adminJson<{ bookings: Booking[] }>(
-        `/api/admin/bookings?${params.toString()}`
-      );
-      if (data.bookings && data.bookings.length > 0) {
-        const apiIds = new Set(data.bookings.map((b) => b.id));
-        const stored = loadFromStorage();
-        const localOnly = stored
-          ? stored.filter((b) => !apiIds.has(b.id) && b.id.startsWith("pub-"))
-          : [];
-        const merged = [...localOnly, ...data.bookings];
-        setBookings(merged);
-        saveToStorage(merged);
-      } else {
-        const stored = loadFromStorage();
-        setBookings(stored || []);
+      try {
+        const [activeRes, trashRes] = await Promise.all([
+          adminJson<{ bookings: Booking[]; counts: { active: number; trashed: number } }>(
+            `/api/admin/bookings?view=active&${params.toString()}`
+          ),
+          adminJson<{ bookings: Booking[] }>(`/api/admin/bookings?view=trash&q=${encodeURIComponent(q)}`),
+        ]);
+        if (seq !== loadSeq.current) return; // a newer request superseded this one
+        setBookings(activeRes.bookings || []);
+        setTrash(trashRes.bookings || []);
+        setCounts(activeRes.counts || { active: 0, trashed: 0 });
+        setLoadError(null);
+      } catch (err: any) {
+        if (seq !== loadSeq.current) return;
+        setLoadError(
+          err?.status === 401
+            ? "Session expired — please sign in again."
+            : err?.message || "Could not load bookings from the server."
+        );
+      } finally {
+        if (seq === loadSeq.current) {
+          setLoading(false);
+          firstLoadDone.current = true;
+        }
       }
-    } catch {
-      // STEP 3: API unreachable — use localStorage or empty
-      const stored = loadFromStorage();
-      setBookings(stored || []);
-    } finally {
-      setLoading(false);
-    }
-  }, [q, status]);
+    },
+    [q, status]
+  );
 
+  // Initial load + refetch when filters change (debounced)
   useEffect(() => {
-    setTrash(loadTrashFromStorage());
-    const t = setTimeout(load, 250);
+    const t = setTimeout(() => load(), 250);
     return () => clearTimeout(t);
   }, [load]);
 
-  // Reload when window regains focus (e.g. user switches from public site to admin)
+  // Freshness strategy (libSQL has no push subscriptions):
+  //   1. poll every 30s while the tab is visible
+  //   2. refetch when the tab becomes visible again
+  //   3. refetch on window focus
+  //   4. every mutation refetches immediately after the server confirms
   useEffect(() => {
-    const onFocus = () => {
-      load();
-      setTrash(loadTrashFromStorage());
+    const tick = () => {
+      if (document.visibilityState === "visible") load({ silent: true });
     };
+    const interval = setInterval(tick, POLL_INTERVAL_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") load({ silent: true });
+    };
+    const onFocus = () => load({ silent: true });
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onFocus);
+    };
   }, [load]);
 
-  // Real-time sync: when a new public booking is saved to localStorage
-  // (from the website booking form in another tab), merge it into the list
-  // immediately so the admin sees it without refreshing.
-  useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === PUBLIC_KEY) {
-        // A new public booking was saved — reload the merged list
-        const stored = loadFromStorage();
-        if (stored) {
-          setBookings((prev) => {
-            // Merge: keep existing admin edits, prepend any new public bookings
-            const prevIds = new Set(prev.map((b) => b.id));
-            const fresh = stored.filter((b) => !prevIds.has(b.id));
-            if (fresh.length === 0) return prev;
-            return [...fresh, ...prev];
-          });
-        }
-      }
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
-
-  // Poll localStorage every 3s as a back-up for same-tab submissions
-  // (the storage event only fires across tabs, not within the same tab).
-  useEffect(() => {
-    const interval = setInterval(() => {
-      const stored = loadFromStorage();
-      if (stored) {
-        setBookings((prev) => {
-          const prevIds = new Set(prev.map((b) => b.id));
-          const fresh = stored.filter((b) => !prevIds.has(b.id));
-          if (fresh.length === 0) return prev;
-          return [...fresh, ...prev];
-        });
-      }
-    }, 3000);
-    return () => clearInterval(interval);
-  }, []);
-
-  // Visible bookings depend on current view + filters (active only)
   const visibleBookings = useMemo(() => bookings, [bookings]);
 
   function openDetail(b: Booking) {
@@ -394,32 +266,35 @@ export function BookingsModule() {
     setDetailOpen(true);
   }
 
-  // Quick status change directly from the table (no need to open detail dialog)
-  async function quickStatus(b: Booking, status: string) {
-    setBookings((prev) => {
-      const next = prev.map((x) => x.id === b.id ? { ...x, status, updatedAt: new Date().toISOString() } : x);
-      saveToStorage(next);
-      return next;
-    });
-    // Update Supabase first (so all devices see the change)
-    if (isSupabaseConfigured() && !b.id.startsWith("pub-") && !b.id.startsWith("supa-")) {
-      await supabaseUpdateBooking(b.id, { status });
-    }
+  // ── Mutations: optimistic update → server call → reconcile via load() ─────
+
+  async function quickStatus(b: Booking, newStatus: string) {
+    const prev = bookings;
+    setBookings((list) =>
+      list.map((x) =>
+        x.id === b.id ? { ...x, status: newStatus, updatedAt: new Date().toISOString() } : x
+      )
+    );
     try {
-      await adminJson(`/api/admin/bookings/${b.id}`, {
+      const data = await adminJson<{ booking: Booking }>(`/api/admin/bookings/${b.id}`, {
         method: "PATCH",
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status: newStatus }),
       });
-      toast.success(`${b.ticketId}: marked as ${status}`);
-    } catch {
-      toast.success(`${b.ticketId}: marked as ${status} (saved locally)`);
+      setBookings((list) =>
+        list.map((x) => (x.id === b.id ? data.booking : x))
+      );
+      toast.success(`${b.ticketId}: marked as ${newStatus}`);
+    } catch (err: any) {
+      setBookings(prev); // rollback
+      toast.error(
+        err?.message || `${b.ticketId}: could not change status — not saved`
+      );
     }
   }
 
   async function saveBooking() {
     if (!selected) return;
     setSaving(true);
-    const now = new Date().toISOString();
     try {
       const data = await adminJson<{ booking: Booking }>(
         `/api/admin/bookings/${selected.id}`,
@@ -433,101 +308,106 @@ export function BookingsModule() {
           }),
         }
       );
-      setBookings((prev) =>
-        prev.map((b) => (b.id === data.booking.id ? data.booking : b))
-      );
-      setSelected(data.booking);
+      const saved = data.booking;
+      setBookings((prev) => prev.map((b) => (b.id === saved.id ? saved : b)));
+      setSelected(saved);
       toast.success("Booking updated");
-    } catch {
-      // API failed — save locally so data persists across refreshes
-      const updated: Booking = {
-        ...selected,
-        status: editStatus,
-        technicianNotes: editNotes || null,
-        quotedPrice: editQuoted || null,
-        finalPrice: editFinal || null,
-        updatedAt: now,
-      };
-      setBookings((prev) => {
-        const next = prev.map((b) => (b.id === updated.id ? updated : b));
-        saveToStorage(next);
-        return next;
-      });
-      setSelected(updated);
-      toast.success("Booking updated (saved locally)");
+    } catch (err: any) {
+      toast.error(err?.message || "Could not save the booking — not persisted");
     } finally {
       setSaving(false);
     }
   }
 
-  function openDelete() {
-    setDeleteOpen(true);
+  // Move a booking to trash (soft delete) — persisted via PATCH action=trash
+  async function moveToTrash(b: Booking) {
+    const now = new Date().toISOString();
+    // optimistic
+    setBookings((prev) => prev.filter((x) => x.id !== b.id));
+    setTrash((prev) =>
+      prev.some((x) => x.id === b.id)
+        ? prev
+        : [{ ...b, isTrashed: true, trashedAt: now, updatedAt: now }, ...prev]
+    );
+    setCounts((c) => ({ active: Math.max(0, c.active - 1), trashed: c.trashed + 1 }));
+    try {
+      await adminJson(`/api/admin/bookings/${b.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ action: "trash" }),
+      });
+      toast.success(`Booking ${b.ticketId} moved to trash`);
+    } catch (err: any) {
+      toast.error(err?.message || `${b.ticketId}: could not move to trash — not saved`);
+    } finally {
+      load({ silent: true });
+    }
   }
 
+  // Confirm dialog → trash (used from the detail dialog Delete button)
   async function confirmDelete() {
     if (!selected) return;
     setDeleting(true);
-    const idToDelete = selected.id;
     const target = selected;
-    // Soft delete — move to trash, remove from active list
-    setBookings((prev) => {
-      const next = prev.filter((b) => b.id !== idToDelete);
-      saveToStorage(next);
-      return next;
-    });
-    setTrash((prev) => {
-      const next = [target, ...prev];
-      saveTrashToStorage(next);
-      return next;
-    });
     try {
-      await adminJson(`/api/admin/bookings/${idToDelete}`, {
-        method: "DELETE",
-      });
-      toast.success(`Booking ${target.ticketId} moved to trash`);
-    } catch {
-      // API failed — booking already moved to trash locally, that's fine
-      toast.success(`Booking ${target.ticketId} moved to trash (saved locally)`);
-    }
-    setDeleteOpen(false);
-    setDetailOpen(false);
-    setSelected(null);
-    setDeleting(false);
-  }
-
-  function openReply() {
-    if (!selected) return;
-    setReplySubject(`Update on your repair ${selected.ticketId}`);
-    setReplyBody(
-      `Hi ${selected.customerName},\n\nUpdate on your ${selected.deviceType} repair (ticket ${selected.ticketId}):\n\n[Type your update here]\n\nMany thanks,\nGadget Repairs Glasgow`
-    );
-    setReplyOpen(true);
-  }
-
-  function sendReply() {
-    if (!selected) return;
-    setSending(true);
-    try {
-      const email: SentEmail = {
-        id: `email-${Date.now()}`,
-        to: selected.email,
-        subject: replySubject,
-        body: replyBody,
-        bookingId: selected.id,
-        timestamp: new Date().toISOString(),
-        status: "queued",
-      };
-      saveSentEmail(email);
-      toast.success("Email saved (SMTP not configured — configure in Email Settings)");
-      setReplyOpen(false);
-    } catch {
-      toast.error("Could not save email");
+      await moveToTrash(target);
     } finally {
-      setSending(false);
+      setDeleting(false);
+      setDeleteOpen(false);
+      setDetailOpen(false);
+      setSelected(null);
     }
   }
 
-  // ── Bulk selection helpers ────────────────────────────────────────────────
+  async function restoreFromTrash(id: string) {
+    const target = trash.find((b) => b.id === id);
+    if (!target) return;
+    // optimistic
+    setTrash((prev) => prev.filter((b) => b.id !== id));
+    setBookings((prev) =>
+      prev.some((b) => b.id === id) ? prev : [{ ...target, isTrashed: false, trashedAt: null }, ...prev]
+    );
+    setCounts((c) => ({ active: c.active + 1, trashed: Math.max(0, c.trashed - 1) }));
+    try {
+      await adminJson(`/api/admin/bookings/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ action: "restore" }),
+      });
+      toast.success(`Booking ${target.ticketId} restored`);
+    } catch (err: any) {
+      toast.error(err?.message || `${target.ticketId}: could not restore — not saved`);
+    } finally {
+      load({ silent: true });
+    }
+  }
+
+  function openPermanentDelete(b: Booking) {
+    setPermanentDeleteTarget(b);
+    setPermanentDeleteOpen(true);
+  }
+
+  async function confirmPermanentDelete() {
+    if (!permanentDeleteTarget) return;
+    const target = permanentDeleteTarget;
+    setPermanentDeleting(true);
+    // optimistic
+    setTrash((prev) => prev.filter((b) => b.id !== target.id));
+    setBookings((prev) => prev.filter((b) => b.id !== target.id));
+    setCounts((c) => ({ ...c, trashed: Math.max(0, c.trashed - 1) }));
+    try {
+      await adminJson(`/api/admin/bookings/${target.id}`, { method: "DELETE" });
+      toast.success(`Booking ${target.ticketId} permanently deleted`);
+      setPermanentDeleteOpen(false);
+      setPermanentDeleteTarget(null);
+    } catch (err: any) {
+      toast.error(err?.message || `${target.ticketId}: could not delete — not saved`);
+    } finally {
+      setPermanentDeleting(false);
+      load({ silent: true });
+    }
+  }
+
+  // ── Bulk actions (persisted server-side) ──────────────────────────────────
+
   function toggleSelect(id: string) {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -550,110 +430,135 @@ export function BookingsModule() {
     setSelectedIds(new Set());
   }
 
-  function bulkDelete() {
+  async function bulkDelete() {
     if (selectedIds.size === 0) return;
-    const toTrash = bookings.filter((b) => selectedIds.has(b.id));
-    const count = toTrash.length;
-    setBookings((prev) => {
-      const next = prev.filter((b) => !selectedIds.has(b.id));
-      saveToStorage(next);
-      return next;
-    });
-    setTrash((prev) => {
-      const next = [...toTrash, ...prev];
-      saveTrashToStorage(next);
-      return next;
-    });
-    toast.success(`${count} booking${count > 1 ? "s" : ""} moved to trash`);
+    const ids = Array.from(selectedIds);
+    const count = ids.length;
+    const affected = bookings.filter((b) => ids.includes(b.id));
+    // optimistic
+    setBookings((prev) => prev.filter((b) => !ids.includes(b.id)));
+    setTrash((prev) => [
+      ...affected
+        .filter((b) => !prev.some((t) => t.id === b.id))
+        .map((b) => ({ ...b, isTrashed: true, trashedAt: new Date().toISOString() })),
+      ...prev,
+    ]);
+    setCounts((c) => ({
+      active: Math.max(0, c.active - count),
+      trashed: c.trashed + count,
+    }));
     clearSelection();
+    try {
+      const res = await adminJson<{ message: string }>(`/api/admin/bookings/bulk`, {
+        method: "POST",
+        body: JSON.stringify({ ids, action: "trash" }),
+      });
+      toast.success(res.message || `${count} bookings moved to trash`);
+    } catch (err: any) {
+      toast.error(err?.message || "Bulk trash failed — not saved");
+    } finally {
+      load({ silent: true });
+    }
   }
 
-  function bulkStatusChange(newStatus: string) {
+  async function bulkStatusChange(newStatus: string) {
     if (selectedIds.size === 0) return;
-    const count = selectedIds.size;
-    const now = new Date().toISOString();
-    setBookings((prev) => {
-      const next = prev.map((b) =>
-        selectedIds.has(b.id) ? { ...b, status: newStatus, updatedAt: now } : b
-      );
-      saveToStorage(next);
-      return next;
-    });
-    toast.success(`${count} booking${count > 1 ? "s" : ""} marked as ${newStatus}`);
+    const ids = Array.from(selectedIds);
+    const count = ids.length;
+    // optimistic
+    setBookings((prev) =>
+      prev.map((b) =>
+        ids.includes(b.id) ? { ...b, status: newStatus, updatedAt: new Date().toISOString() } : b
+      )
+    );
     clearSelection();
-  }
-
-  // ── Trash helpers ──────────────────────────────────────────────────────────
-  function restoreFromTrash(id: string) {
-    const target = trash.find((b) => b.id === id);
-    if (!target) return;
-    setTrash((prev) => {
-      const next = prev.filter((b) => b.id !== id);
-      saveTrashToStorage(next);
-      return next;
-    });
-    setBookings((prev) => {
-      const next = [target, ...prev];
-      saveToStorage(next);
-      return next;
-    });
-    toast.success(`Booking ${target.ticketId} restored`);
-  }
-
-  function openPermanentDelete(b: Booking) {
-    setPermanentDeleteTarget(b);
-    setPermanentDeleteOpen(true);
-  }
-
-  function confirmPermanentDelete() {
-    if (!permanentDeleteTarget) return;
-    const target = permanentDeleteTarget;
-    setTrash((prev) => {
-      const next = prev.filter((b) => b.id !== target.id);
-      saveTrashToStorage(next);
-      return next;
-    });
-    toast.success(`Booking ${target.ticketId} permanently deleted`);
-    setPermanentDeleteOpen(false);
-    setPermanentDeleteTarget(null);
+    try {
+      const res = await adminJson<{ message: string }>(`/api/admin/bookings/bulk`, {
+        method: "POST",
+        body: JSON.stringify({ ids, action: "status", status: newStatus }),
+      });
+      toast.success(res.message || `${count} bookings marked as ${newStatus}`);
+    } catch (err: any) {
+      toast.error(err?.message || "Bulk status change failed — not saved");
+    } finally {
+      load({ silent: true });
+    }
   }
 
   // ── More-actions helpers ───────────────────────────────────────────────────
-  function duplicateBooking(b: Booking) {
-    const newTicket = `GD-${Math.floor(1000 + Math.random() * 9000)}`;
-    const copy: Booking = {
-      ...b,
-      id: `dup-${Date.now()}`,
-      ticketId: newTicket,
-      status: "Pending",
-      technicianNotes: null,
-      finalPrice: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    setBookings((prev) => {
-      const next = [copy, ...prev];
-      saveToStorage(next);
-      return next;
-    });
-    toast.success(`Duplicated as ${newTicket}`);
-    setDetailOpen(false);
+
+  async function duplicateBooking(b: Booking) {
+    try {
+      const data = await adminJson<{ booking: Booking; message?: string }>(
+        `/api/admin/bookings`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            customerName: `${b.customerName} (copy)`,
+            email: b.email,
+            phone: b.phone,
+            deviceType: b.deviceType,
+            deviceModel: b.deviceModel,
+            issue: b.issue,
+            needsCollection: b.needsCollection,
+            collectionAddr: b.collectionAddr,
+            status: "Pending",
+            source: b.source,
+          }),
+        }
+      );
+      setBookings((prev) => [data.booking, ...prev]);
+      setCounts((c) => ({ ...c, active: c.active + 1 }));
+      toast.success(`Duplicated as ${data.booking.ticketId}`);
+      setDetailOpen(false);
+    } catch (err: any) {
+      toast.error(err?.message || "Could not duplicate the booking");
+    }
   }
 
-  function moveToTrash(b: Booking) {
-    setBookings((prev) => {
-      const next = prev.filter((x) => x.id !== b.id);
-      saveToStorage(next);
-      return next;
-    });
-    setTrash((prev) => {
-      const next = [b, ...prev];
-      saveTrashToStorage(next);
-      return next;
-    });
-    toast.success(`Booking ${b.ticketId} moved to trash`);
-    setDetailOpen(false);
-    setSelected(null);
+  async function openReply() {
+    if (!selected) return;
+    setReplySubject(`Update on your repair ${selected.ticketId}`);
+    setReplyBody(
+      `Hi ${selected.customerName},\n\nUpdate on your ${selected.deviceType} repair (ticket ${selected.ticketId}):\n\n[Type your update here]\n\nMany thanks,\nGadget Repairs Glasgow`
+    );
+    setReplyOpen(true);
+  }
+
+  async function sendReply() {
+    if (!selected) return;
+    setSending(true);
+    try {
+      const res = await adminJson<{ message: string }>(`/api/admin/sent-emails`, {
+        method: "POST",
+        body: JSON.stringify({
+          bookingId: selected.id,
+          subject: replySubject,
+          body: replyBody,
+        }),
+      });
+      toast.success(res.message || "Email queued");
+      setReplyOpen(false);
+    } catch (err: any) {
+      // Server unreachable — queue locally so the message is not lost
+      const email: SentEmail = {
+        id: `email-${Date.now()}`,
+        to: selected.email,
+        subject: replySubject,
+        body: replyBody,
+        bookingId: selected.id,
+        timestamp: new Date().toISOString(),
+        status: "queued",
+      };
+      saveSentEmail(email);
+      toast.error(
+        err?.status === 404
+          ? "Email API not reachable — message queued on this device instead"
+          : `${err?.message || "Could not send email"} — queued on this device`
+      );
+    } finally {
+      setSending(false);
+    }
   }
 
   function printTicket(b: Booking) {
@@ -797,23 +702,67 @@ export function BookingsModule() {
         value={view}
         onValueChange={(v) => setView(v as "active" | "trash")}
       >
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <TabsList>
             <TabsTrigger value="active" className="gap-1.5">
               <Inbox className="h-3.5 w-3.5" />
               Bookings
+              {counts.active > 0 && (
+                <Badge variant="secondary" className="ml-1 text-[10px]">
+                  {counts.active}
+                </Badge>
+              )}
             </TabsTrigger>
             <TabsTrigger value="trash" className="gap-1.5">
               <Trash2 className="h-3.5 w-3.5" />
               Trash
-              {trash.length > 0 && (
+              {counts.trashed > 0 && (
                 <Badge variant="secondary" className="ml-1 text-[10px]">
-                  {trash.length}
+                  {counts.trashed}
                 </Badge>
               )}
             </TabsTrigger>
           </TabsList>
+          <div className="flex items-center gap-1.5 text-xs text-slate-500">
+            <Database className="h-3.5 w-3.5" />
+            <span>
+              Live from Turso — auto-refreshes every {POLL_INTERVAL_MS / 1000}s
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2"
+              onClick={() => load({ silent: true })}
+              aria-label="Refresh bookings"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </Button>
+          </div>
         </div>
+
+        {/* Error banner — surfaced, never silent */}
+        {loadError && (
+          <Card className="border-red-200 bg-red-50">
+            <CardContent className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center">
+              <div className="flex items-start gap-2 text-sm text-red-800">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <p className="font-medium">Could not load bookings</p>
+                  <p className="text-xs text-red-700">{loadError}</p>
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                className="ml-auto gap-2 border-red-300 text-red-800 hover:bg-red-100"
+                onClick={() => load({ silent: true })}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Retry
+              </Button>
+            </CardContent>
+          </Card>
+        )}
 
         {/* ─────────────── Active Bookings ─────────────── */}
         {view === "active" && (
@@ -828,6 +777,7 @@ export function BookingsModule() {
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
                     className="pl-9"
+                    aria-label="Search bookings"
                   />
                 </div>
                 <Select value={status} onValueChange={setStatus}>
@@ -890,7 +840,7 @@ export function BookingsModule() {
                       className="gap-2"
                     >
                       <Trash2 className="h-4 w-4" />
-                      Bulk delete
+                      Move to trash
                     </Button>
                     <Button
                       variant="ghost"
@@ -926,132 +876,138 @@ export function BookingsModule() {
                 ) : bookings.length === 0 ? (
                   <div className="flex flex-col items-center justify-center gap-2 py-16 text-slate-500">
                     <Inbox className="h-10 w-10 text-slate-300" />
-                    <p className="text-sm">No bookings match your filters.</p>
+                    <p className="text-sm">
+                      {q || status !== "all"
+                        ? "No bookings match your filters."
+                        : "No bookings yet — new submissions appear here automatically."}
+                    </p>
                   </div>
                 ) : (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead className="w-10">
-                          <Checkbox
-                            checked={
-                              allSelected
-                                ? true
-                                : someSelected
-                                ? "indeterminate"
-                                : false
-                            }
-                            onCheckedChange={toggleSelectAll}
-                            aria-label="Select all bookings"
-                          />
-                        </TableHead>
-                        <TableHead>Ticket</TableHead>
-                        <TableHead>Customer</TableHead>
-                        <TableHead className="hidden md:table-cell">Device</TableHead>
-                        <TableHead className="hidden lg:table-cell">Issue</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead className="hidden sm:table-cell">Source</TableHead>
-                        <TableHead className="hidden md:table-cell">Date</TableHead>
-                        <TableHead className="text-right">Actions</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {bookings.map((b) => (
-                        <TableRow
-                          key={b.id}
-                          data-state={
-                            selectedIds.has(b.id) ? "selected" : undefined
-                          }
-                          className={
-                            selectedIds.has(b.id)
-                              ? "bg-slate-50"
-                              : undefined
-                          }
-                        >
-                          <TableCell>
+                  <div className="max-h-[65vh] overflow-y-auto">
+                    <Table>
+                      <TableHeader className="sticky top-0 bg-card">
+                        <TableRow>
+                          <TableHead className="w-10">
                             <Checkbox
-                              checked={selectedIds.has(b.id)}
-                              onCheckedChange={() => toggleSelect(b.id)}
-                              aria-label={`Select booking ${b.ticketId}`}
+                              checked={
+                                allSelected
+                                  ? true
+                                  : someSelected
+                                  ? "indeterminate"
+                                  : false
+                              }
+                              onCheckedChange={toggleSelectAll}
+                              aria-label="Select all bookings"
                             />
-                          </TableCell>
-                          <TableCell className="font-mono text-xs font-semibold text-slate-900">
-                            {b.ticketId}
-                          </TableCell>
-                          <TableCell>
-                            <div className="font-medium text-slate-900">
-                              {b.customerName}
-                            </div>
-                            <div className="text-xs text-slate-500">{b.phone || b.email}</div>
-                          </TableCell>
-                          <TableCell className="hidden md:table-cell">
-                            <div className="text-sm">{b.deviceType}</div>
-                            <div className="text-xs text-slate-500">
-                              {b.deviceModel}
-                            </div>
-                          </TableCell>
-                          <TableCell className="hidden max-w-xs lg:table-cell">
-                            <div className="truncate text-xs text-slate-600">
-                              {b.issue}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <StatusBadge status={b.status} />
-                          </TableCell>
-                          <TableCell className="hidden sm:table-cell">
-                            <Badge variant="outline" className="text-[10px]">
-                              {b.source}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="hidden md:table-cell text-xs text-slate-600">
-                            {b.createdAt ? fmtDateTime(b.createdAt) : "—"}
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button size="sm" variant="ghost" className="h-8 w-8 p-0">
-                                  <MoreVertical className="h-4 w-4" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end" className="w-52">
-                                <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                                <DropdownMenuItem onClick={() => openDetail(b)} className="gap-2">
-                                  <Eye className="h-4 w-4" /> View details
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuLabel className="text-xs text-slate-400">Change status</DropdownMenuLabel>
-                                <DropdownMenuItem onClick={() => quickStatus(b, "In Progress")} className="gap-2">
-                                  <Wrench className="h-4 w-4 text-blue-600" /> Mark In Progress
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => quickStatus(b, "Ready")} className="gap-2">
-                                  <PackageCheck className="h-4 w-4 text-emerald-600" /> Mark Ready
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => quickStatus(b, "Completed")} className="gap-2">
-                                  <Check className="h-4 w-4 text-zinc-600" /> Mark Completed
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => quickStatus(b, "Pending")} className="gap-2">
-                                  <Clock className="h-4 w-4 text-orange-600" /> Set Pending
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => quickStatus(b, "Cancelled")} className="gap-2">
-                                  <Ban className="h-4 w-4 text-red-600" /> Cancel booking
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem onClick={() => duplicateBooking(b)} className="gap-2">
-                                  <Copy className="h-4 w-4" /> Duplicate
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => { navigator.clipboard.writeText(b.ticketId); toast.success("Ticket ID copied"); }} className="gap-2">
-                                  <Copy className="h-4 w-4" /> Copy ticket ID
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => moveToTrash(b)} className="gap-2 text-red-600">
-                                  <Trash2 className="h-4 w-4" /> Move to trash
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </TableCell>
+                          </TableHead>
+                          <TableHead>Ticket</TableHead>
+                          <TableHead>Customer</TableHead>
+                          <TableHead className="hidden md:table-cell">Device</TableHead>
+                          <TableHead className="hidden lg:table-cell">Issue</TableHead>
+                          <TableHead>Status</TableHead>
+                          <TableHead className="hidden sm:table-cell">Source</TableHead>
+                          <TableHead className="hidden md:table-cell">Date</TableHead>
+                          <TableHead className="text-right">Actions</TableHead>
                         </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+                      </TableHeader>
+                      <TableBody>
+                        {bookings.map((b) => (
+                          <TableRow
+                            key={b.id}
+                            data-state={
+                              selectedIds.has(b.id) ? "selected" : undefined
+                            }
+                            className={
+                              selectedIds.has(b.id)
+                                ? "bg-slate-50"
+                                : undefined
+                            }
+                          >
+                            <TableCell>
+                              <Checkbox
+                                checked={selectedIds.has(b.id)}
+                                onCheckedChange={() => toggleSelect(b.id)}
+                                aria-label={`Select booking ${b.ticketId}`}
+                              />
+                            </TableCell>
+                            <TableCell className="font-mono text-xs font-semibold text-slate-900">
+                              {b.ticketId}
+                            </TableCell>
+                            <TableCell>
+                              <div className="font-medium text-slate-900">
+                                {b.customerName}
+                              </div>
+                              <div className="text-xs text-slate-500">{b.phone || b.email}</div>
+                            </TableCell>
+                            <TableCell className="hidden md:table-cell">
+                              <div className="text-sm">{b.deviceType}</div>
+                              <div className="text-xs text-slate-500">
+                                {b.deviceModel}
+                              </div>
+                            </TableCell>
+                            <TableCell className="hidden max-w-xs lg:table-cell">
+                              <div className="truncate text-xs text-slate-600">
+                                {b.issue}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <StatusBadge status={b.status} />
+                            </TableCell>
+                            <TableCell className="hidden sm:table-cell">
+                              <Badge variant="outline" className="text-[10px]">
+                                {b.source}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="hidden md:table-cell text-xs text-slate-600">
+                              {b.createdAt ? fmtDateTime(b.createdAt) : "—"}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button size="sm" variant="ghost" className="h-8 w-8 p-0">
+                                    <MoreVertical className="h-4 w-4" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-52">
+                                  <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                                  <DropdownMenuItem onClick={() => openDetail(b)} className="gap-2">
+                                    <Eye className="h-4 w-4" /> View details
+                                  </DropdownMenuItem>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuLabel className="text-xs text-slate-400">Change status</DropdownMenuLabel>
+                                  <DropdownMenuItem onClick={() => quickStatus(b, "In Progress")} className="gap-2">
+                                    <Wrench className="h-4 w-4 text-blue-600" /> Mark In Progress
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => quickStatus(b, "Ready")} className="gap-2">
+                                    <PackageCheck className="h-4 w-4 text-emerald-600" /> Mark Ready
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => quickStatus(b, "Completed")} className="gap-2">
+                                    <Check className="h-4 w-4 text-zinc-600" /> Mark Completed
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => quickStatus(b, "Pending")} className="gap-2">
+                                    <Clock className="h-4 w-4 text-orange-600" /> Set Pending
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => quickStatus(b, "Cancelled")} className="gap-2">
+                                    <Ban className="h-4 w-4 text-red-600" /> Cancel booking
+                                  </DropdownMenuItem>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem onClick={() => duplicateBooking(b)} className="gap-2">
+                                    <Copy className="h-4 w-4" /> Duplicate
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => copyTicketId(b)} className="gap-2">
+                                    <Copy className="h-4 w-4" /> Copy ticket ID
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => moveToTrash(b)} className="gap-2 text-red-600">
+                                    <Trash2 className="h-4 w-4" /> Move to trash
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
                 )}
               </CardContent>
             </Card>
@@ -1073,12 +1029,18 @@ export function BookingsModule() {
               </CardTitle>
             </CardHeader>
             <CardContent className="px-0 pt-0">
-              {trash.length === 0 ? (
+              {loading ? (
+                <div className="space-y-2 p-4">
+                  {Array.from({ length: 3 }).map((_, i) => (
+                    <Skeleton key={i} className="h-12 w-full" />
+                  ))}
+                </div>
+              ) : trash.length === 0 ? (
                 <div className="flex flex-col items-center justify-center gap-2 py-16 text-slate-500">
                   <Trash2 className="h-10 w-10 text-slate-300" />
                   <p className="text-sm">Trash is empty.</p>
                   <p className="text-xs text-slate-400">
-                    Deleted bookings will appear here and can be restored.
+                    Deleted bookings are stored in the database and can be restored.
                   </p>
                 </div>
               ) : (
@@ -1090,7 +1052,7 @@ export function BookingsModule() {
                         <TableHead>Customer</TableHead>
                         <TableHead className="hidden md:table-cell">Device</TableHead>
                         <TableHead>Status</TableHead>
-                        <TableHead className="hidden sm:table-cell">Deleted</TableHead>
+                        <TableHead className="hidden sm:table-cell">Trashed</TableHead>
                         <TableHead className="text-right">Actions</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -1116,10 +1078,10 @@ export function BookingsModule() {
                             <StatusBadge status={b.status} />
                           </TableCell>
                           <TableCell className="hidden sm:table-cell text-xs text-slate-500">
-                            {b.updatedAt
+                            {b.trashedAt
+                              ? fmtDateTime(b.trashedAt)
+                              : b.updatedAt
                               ? fmtDateTime(b.updatedAt)
-                              : b.createdAt
-                              ? fmtDateTime(b.createdAt)
                               : "—"}
                           </TableCell>
                           <TableCell className="text-right">
@@ -1252,7 +1214,7 @@ export function BookingsModule() {
             <div className="mr-auto flex flex-wrap gap-2">
               <Button
                 variant="destructive"
-                onClick={openDelete}
+                onClick={() => setDeleteOpen(true)}
                 className="gap-2"
               >
                 <Trash2 className="h-4 w-4" />
@@ -1367,17 +1329,22 @@ export function BookingsModule() {
               <span className="font-mono font-semibold">
                 {permanentDeleteTarget?.ticketId}
               </span>{" "}
-              for {permanentDeleteTarget?.customerName} will be removed
-              permanently. This action cannot be undone.
+              for {permanentDeleteTarget?.customerName} will be removed from the
+              database permanently. This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={confirmPermanentDelete}
+              disabled={permanentDeleting}
               className="bg-red-600 hover:bg-red-700"
             >
-              Permanently delete
+              {permanentDeleting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                "Permanently delete"
+              )}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -136,18 +136,26 @@ export function getInitialRoute(): Route {
   return pathToRoute(window.location.pathname);
 }
 
-/** Install popstate listener that re-syncs store route from URL. Returns unsubscribe. */
+/** Install popstate listener that re-syncs store route from URL. Returns unsubscribe.
+ *
+ * Also syncs the route IMMEDIATELY when installed. installUrlSync is called from
+ * a mount effect (AppShell), which is safe: the first client render must match
+ * the server (both use the neutral "home" route) and the real route is applied
+ * after hydration. This is what fixes the NavLink aria-current/className
+ * hydration mismatch that previously broke hydration on every non-home page.
+ */
 export function installUrlSync(): () => void {
   if (typeof window === "undefined") return () => {};
-  const handler = () => {
+  const sync = () => {
     const next = pathToRoute(window.location.pathname);
     const cur = useNav.getState().route;
     if (JSON.stringify(cur) !== JSON.stringify(next)) {
       useNav.setState({ route: next });
     }
   };
-  window.addEventListener("popstate", handler);
-  return () => window.removeEventListener("popstate", handler);
+  sync();
+  window.addEventListener("popstate", sync);
+  return () => window.removeEventListener("popstate", sync);
 }
 
 // ---------- Branding / Settings types ----------
@@ -224,10 +232,11 @@ interface NavState {
 export const useNav = create<NavState>()(
   persist(
     (set, get) => ({
-      route:
-        typeof window !== "undefined"
-          ? getInitialRoute()
-          : { kind: "public", page: "home" },
+      // Hydration-safe initial route: identical on server and client. The real
+      // URL route is applied right after mount by installUrlSync() (AppShell).
+      // Deriving it from window.location here caused a hydration mismatch on
+      // every non-home page (NavLink aria-current/className differed).
+      route: { kind: "public", page: "home" } as Route,
       branding: null,
       settings: null,
       adminToken: null,

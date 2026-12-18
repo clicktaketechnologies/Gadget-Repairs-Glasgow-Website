@@ -20,7 +20,6 @@ import {
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { adminJson } from "@/lib/admin-fetch";
 import { fmtDateTime } from "@/lib/utils2";
-import { supabaseFetchBookings, isSupabaseConfigured } from "@/lib/supabase-client";
 import {
   AreaChart,
   Area,
@@ -121,15 +120,6 @@ const KPI_CARDS = [
   },
 ] as const;
 
-// Empty state — no demo/dummy data. When there are no real bookings, the
-// overview shows zeros and "No bookings yet" messages.
-const EMPTY_DATA: Overview = {
-  kpis: { total: 0, pending: 0, inProgress: 0, ready: 0, completed: 0, revenue: 0 },
-  trend: [],
-  deviceTypes: [],
-  recentBookings: [],
-};
-
 export function OverviewModule() {
   const [data, setData] = useState<Overview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -137,82 +127,10 @@ export function OverviewModule() {
 
   useEffect(() => {
     let active = true;
-    let hasLocalData = false;
 
-    // Helper: build Overview data from a bookings array
-    function buildOverview(allBookings: any[]): Overview {
-      const pending = allBookings.filter((b) => b.status === "Pending").length;
-      const inProgress = allBookings.filter((b) => b.status === "In Progress").length;
-      const ready = allBookings.filter((b) => b.status === "Ready").length;
-      const completed = allBookings.filter((b) => b.status === "Completed").length;
-      let revenue = 0;
-      for (const b of allBookings) {
-        const m = (b.finalPrice || "").match(/£?([\d.]+)/);
-        if (m) revenue += parseFloat(m[1]);
-      }
-      const deviceMap: Record<string, number> = {};
-      for (const b of allBookings) deviceMap[b.deviceType] = (deviceMap[b.deviceType] || 0) + 1;
-      const deviceTypes = Object.entries(deviceMap).map(([name, value]) => ({ name, value }));
-
-      const trend = Array.from({ length: 14 }, (_, i) => {
-        const day = new Date(Date.now() - (13 - i) * 86400000);
-        const dayStr = day.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
-        const dayBookings = allBookings.filter((b) => {
-          const bDate = new Date(b.createdAt);
-          return bDate.toDateString() === day.toDateString();
-        });
-        return {
-          date: dayStr,
-          Pending: dayBookings.filter((b) => b.status === "Pending").length,
-          "In Progress": dayBookings.filter((b) => b.status === "In Progress").length,
-          Ready: dayBookings.filter((b) => b.status === "Ready").length,
-          Completed: dayBookings.filter((b) => b.status === "Completed").length,
-        };
-      });
-
-      return {
-        kpis: { total: allBookings.length, pending, inProgress, ready, completed, revenue: Math.round(revenue) },
-        trend,
-        deviceTypes,
-        recentBookings: allBookings.slice(0, 6),
-      };
-    }
-
-    // STEP 1: Try Supabase first (shared cloud database — works on all devices)
-    if (isSupabaseConfigured()) {
-      supabaseFetchBookings().then((supaBookings) => {
-        if (active && supaBookings.length > 0) {
-          const overview = buildOverview(supaBookings);
-          hasLocalData = true;
-          setData(overview);
-          setError(null);
-          setLoading(false);
-        }
-      }).catch(() => {});
-    }
-
-    // STEP 2: Fallback — try localStorage (for offline or if Supabase fails)
-    try {
-      const adminBookings = JSON.parse(localStorage.getItem("grg-admin-bookings") || "[]");
-      const publicBookings = JSON.parse(localStorage.getItem("grg-public-bookings") || "[]");
-      const allBookings = [...publicBookings, ...adminBookings];
-
-      if (allBookings.length > 0 && !hasLocalData) {
-        const localData = buildOverview(allBookings);
-        hasLocalData = true;
-        if (active) {
-          Promise.resolve().then(() => {
-            if (active) {
-              setData(localData);
-              setError(null);
-              setLoading(false);
-            }
-          });
-        }
-      }
-    } catch {}
-
-    // Then: try the API for live data (overrides localStorage if available)
+    // Single source of truth: the backend overview API (Turso-backed).
+    // No Supabase/localStorage fallbacks — stale numbers caused the dashboard
+    // to disagree with /admin/bookings.
     adminJson<Overview>("/api/admin/overview")
       .then((d) => {
         if (active) {
@@ -220,12 +138,13 @@ export function OverviewModule() {
           setError(null);
         }
       })
-      .catch(() => {
-        // API unreachable — keep localStorage data if we have it,
-        // otherwise show empty state (NOT demo data)
-        if (active && !hasLocalData) {
-          setData(EMPTY_DATA);
-          setError(null);
+      .catch((err: any) => {
+        if (active) {
+          setError(
+            err?.status === 401
+              ? "Session expired — please sign in again."
+              : err?.message || "Could not load dashboard statistics."
+          );
         }
       })
       .finally(() => active && setLoading(false));
