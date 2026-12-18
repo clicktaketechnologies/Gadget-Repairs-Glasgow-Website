@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { apiUrl } from "@/lib/api-base";
 import { motion } from "framer-motion";
 import { ChevronRight, ArrowRight, Newspaper } from "lucide-react";
 
@@ -67,7 +68,7 @@ export function BlogPage() {
     } catch {}
 
     // Then: try the API for live data
-    fetch("/api/public/blog", { cache: "no-store" })
+    fetch(apiUrl("/api/public/blog"), { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data && Array.isArray(data.posts) && data.posts.length) {

@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Section } from "@/components/site/Section";
 import { StarRating } from "@/components/site/StarRating";
 import { STATIC_REVIEWS } from "../staticData";
+import { apiUrl } from "@/lib/api-base";
 import { useNav } from "@/store/nav";
 import { avatarColor, initials, fmtDate } from "../lib";
 import { cn } from "@/lib/utils";
@@ -47,7 +48,7 @@ export function ReviewsPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    fetch("/api/public/reviews", { cache: "no-store" })
+    fetch(apiUrl("/api/public/reviews"), { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data && Array.isArray(data.reviews) && data.reviews.length) {
@@ -71,7 +72,7 @@ export function ReviewsPage() {
     }
     setSubmitting(true);
     try {
-      const res = await fetch("/api/public/reviews", {
+      const res = await fetch(apiUrl("/api/public/reviews"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(form),

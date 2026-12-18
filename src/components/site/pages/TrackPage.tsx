@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
+import { apiUrl } from "@/lib/api-base";
 import {
   Search,
   TicketCheck,
@@ -114,7 +115,7 @@ export function TrackPage() {
     // Then: try the API
     try {
       const res = await fetch(
-        `/api/public/track?ticketId=${encodeURIComponent(tid)}`,
+        apiUrl(`/api/public/track?ticketId=${encodeURIComponent(tid)}`),
         { cache: "no-store" }
       );
       const contentType = res.headers.get("content-type") || "";

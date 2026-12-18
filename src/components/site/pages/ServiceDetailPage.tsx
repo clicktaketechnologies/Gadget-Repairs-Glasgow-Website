@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { apiUrl } from "@/lib/api-base";
 import { motion } from "framer-motion";
 import {
   ChevronRight,
@@ -67,7 +68,7 @@ export function ServiceDetailPage({ slug, services }: ServiceDetailPageProps) {
   });
 
   useEffect(() => {
-    fetch(`/api/public/services/${slug}`, { cache: "no-store" })
+    fetch(apiUrl(`/api/public/services/${slug}`), { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data && data.service) setService(data.service as Service);

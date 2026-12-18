@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { apiUrl } from "@/lib/api-base";
 import { motion } from "framer-motion";
 import ReactMarkdown from "react-markdown";
 import {
@@ -97,7 +98,7 @@ export function BlogDetailPage({ slug }: BlogDetailPageProps) {
       }
     } catch {}
 
-    fetch(`/api/public/blog/${slug}`, { cache: "no-store" })
+    fetch(apiUrl(`/api/public/blog/${slug}`), { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!cancelled && data && data.post) {

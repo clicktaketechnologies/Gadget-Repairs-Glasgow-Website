@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useNav, verifyToken } from "@/store/nav";
+import { apiUrl } from "@/lib/api-base";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -106,7 +107,7 @@ export function AdminApp() {
               variant="outline"
               className="border-white/20 text-white hover:bg-white/10 bg-transparent"
               onClick={() => {
-                fetch("/api/admin/logout", { method: "POST" }).finally(() => {
+                fetch(apiUrl("/api/admin/logout"), { method: "POST" }).finally(() => {
                   clearAdminAuth();
                   navigate({ kind: "admin", page: "admin-login" });
                   toast.success("Logged out.");
@@ -166,7 +167,7 @@ function AdminLogin({ onLogin }: { onLogin: (token: string, email: string) => vo
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/auth", {
+      const res = await fetch(apiUrl("/api/admin/auth"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),

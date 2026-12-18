@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
+import { apiUrl } from "@/lib/api-base";
 import {
   Phone,
   Mail,
@@ -122,7 +123,7 @@ export function ContactPage() {
 
     // STEP 3: Also try the backend API (Render) as a secondary sync
     try {
-      const res = await fetch("/api/public/bookings", {
+      const res = await fetch(apiUrl("/api/public/bookings"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(form),

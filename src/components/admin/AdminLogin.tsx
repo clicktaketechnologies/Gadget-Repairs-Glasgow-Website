@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Loader2, Lock, Mail, ShieldCheck, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { useNav } from "@/store/nav";
+import { apiUrl } from "@/lib/api-base";
 
 const ADMIN_EMAIL = "admin@gadgetrepairsglasgow.co.uk";
 const ADMIN_PASSWORD = "3jf%$uQ42$";
@@ -43,7 +44,7 @@ export function AdminLogin() {
     }
 
     try {
-      const res = await fetch("/api/admin/auth", {
+      const res = await fetch(apiUrl("/api/admin/auth"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),

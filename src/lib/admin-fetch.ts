@@ -2,6 +2,7 @@
 
 import { useNav } from "@/store/nav";
 import { toast } from "sonner";
+import { apiUrl } from "@/lib/api-base";
 
 /**
  * adminFetch — wraps fetch with the admin Bearer token from the nav store.
@@ -20,7 +21,7 @@ export async function adminFetch(
   }
   if (token) headers["Authorization"] = `Bearer ${token}`;
 
-  const res = await fetch(url, { ...opts, headers });
+  const res = await fetch(apiUrl(url), { ...opts, headers });
 
   if (res.status === 401) {
     useNav.getState().clearAdminAuth();

@@ -3,6 +3,8 @@ import type { NextResponse } from "next/server";
 const ALLOWED_ORIGINS = [
   "https://www.gadgetrepairsglasgow.co.uk",
   "https://gadgetrepairsglasgow.co.uk",
+  "https://gadget-repairs-glasgow.web.app",
+  "https://gadget-repairs-glasgow.firebaseapp.com",
   "http://localhost:3000",
   "http://127.0.0.1:3000",
 ];

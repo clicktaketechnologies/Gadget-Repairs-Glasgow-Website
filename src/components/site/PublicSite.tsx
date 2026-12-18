@@ -12,6 +12,7 @@ import { CollectionPage } from "./pages/CollectionPage";
 import { ReviewsPage } from "./pages/ReviewsPage";
 import { ContactPage } from "./pages/ContactPage";
 import { TrackPage } from "./pages/TrackPage";
+import { apiUrl } from "@/lib/api-base";
 import { BlogPage } from "./pages/BlogPage";
 import { BlogDetailPage } from "./pages/BlogDetailPage";
 import { PrivacyPage } from "./pages/PrivacyPage";
@@ -29,7 +30,7 @@ export function PublicSite() {
   );
 
   useEffect(() => {
-    fetch("/api/public/services", { cache: "no-store" })
+    fetch(apiUrl("/api/public/services"), { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data && Array.isArray(data.services) && data.services.length) {

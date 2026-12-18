@@ -5,6 +5,7 @@ import { useNav, installUrlSync, type Branding, type SiteSettings } from "@/stor
 import "@/lib/firebase"; // side-effect: analytics
 import { migrateData } from "@/lib/migrate";
 import { STATIC_BRANDING, STATIC_SETTINGS } from "./staticData";
+import { apiUrl } from "@/lib/api-base";
 import { SeoHead } from "@/components/seo/SeoHead";
 import { PublicSite } from "./PublicSite";
 import { AdminApp } from "@/components/admin/AdminApp";
@@ -31,7 +32,7 @@ export function AppShell() {
       );
     }
     // 2. Then try the live bootstrap API to override with DB data if available.
-    fetch("/api/public/bootstrap", { cache: "no-store" })
+    fetch(apiUrl("/api/public/bootstrap"), { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data && (data.branding || data.settings)) {
