@@ -3,7 +3,8 @@ node_modules
 out
 .git
 .gitignore
-.env*
+# NOTE: .env must NOT be ignored here — it is committed to the repo and is
+# required inside the Docker image (DATABASE_URL for prisma db push at boot).
 dev.log
 server.log
 upload

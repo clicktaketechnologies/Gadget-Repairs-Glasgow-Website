@@ -4,7 +4,7 @@
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
     "rewrites": [
       { "source": "/favicon.ico", "destination": "/logo.jpg" },
-      { "source": "/api/**", "destination": "https://gadget-repairs-glasgow.onrender.com/api/**" },
+      { "source": "/api/**", "destination": "https://gadget-repairs-glasgow-website.onrender.com/api/**" },
       { "source": "**", "destination": "/index.html" }
     ],
     "headers": [

@@ -28,8 +28,9 @@ SPA catch-all rewrite.
 2. Go to **Project Settings → Database → Connection string** and copy the
    **Session-mode / pooler** URL. It looks like:
    ```
-   postgresql://postgres.<project>:<password>@aws-0-eu-central-1.pooler.supabase.com:5432/postgres
+   postgresql://postgres.<project>:<password>@aws-0-eu-west-1.pooler.supabase.com:5432/postgres
    ```
+   (This project's Supabase region is **eu-west-1** — confirmed working.)
    Use **port 5432** (IPv4 pooler). The direct IPv6 connection is blocked on
    Render's free tier.
 3. Save the URL as `DATABASE_URL` — you'll need it for Render and local `.env`.
@@ -53,8 +54,8 @@ SPA catch-all rewrite.
    npx prisma db push --accept-data-loss && npm start
    ```
 5. Once deployed, your backend is live at
-   `https://gadget-repairs-glasgow.onrender.com`.
-6. Verify with `curl https://gadget-repairs-glasgow.onrender.com/api/health` →
+   `https://gadget-repairs-glasgow-website.onrender.com`.
+6. Verify with `curl https://gadget-repairs-glasgow-website.onrender.com/api/health` →
    `{"status":"ok",...}`.
 
 ---
@@ -100,7 +101,7 @@ In `firebase.json` add a rewrite so `/api/**` is proxied to Render:
 ```json
 {
   "source": "/api/**",
-  "destination": "https://gadget-repairs-glasgow.onrender.com/api/**"
+  "destination": "https://gadget-repairs-glasgow-website.onrender.com/api/**"
 }
 ```
 
