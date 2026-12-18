@@ -39,6 +39,10 @@ COPY --from=builder /app/.env ./.env
 EXPOSE 3000
 
 # Push schema to DB then start server.
-# DATABASE_URL can come from the .env file (copied above) or from a Render
-# environment variable (which takes precedence).
-CMD ["sh", "-c", "npx prisma db push --accept-data-loss && node server.js"]
+# NOTE: the committed .env is force-loaded (set -a) so its verified-good
+# DATABASE_URL always wins over any stale DATABASE_URL that may be configured
+# in the Render dashboard (OS env would otherwise override the .env file).
+# If you rotate the Supabase DB password, update the repo's .env — or remove
+# the `set -a && . ./.env && set +a` prefix here and manage DATABASE_URL purely
+# via Render dashboard env vars.
+CMD ["sh", "-c", "set -a && . ./.env && set +a && npx prisma db push --accept-data-loss && node server.js"]
