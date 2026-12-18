@@ -59,8 +59,6 @@ async function main() {
     announcementEnabled: true,
     announcementText: "🎉 Free doorstep collection across Glasgow — book online today!",
     ticketIdVisible: true,
-    customHeaderCode: "",
-    customFooterCode: "",
   };
   await db.siteSettings.upsert({ where: { id: "singleton" }, update: settings, create: settings });
 
