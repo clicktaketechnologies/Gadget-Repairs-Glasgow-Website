@@ -82,6 +82,7 @@ import {
   AlertTriangle,
   RefreshCw,
   Database,
+  DatabaseBackup,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -177,6 +178,7 @@ export function BookingsModule() {
   const [permanentDeleteOpen, setPermanentDeleteOpen] = useState(false);
   const [permanentDeleteTarget, setPermanentDeleteTarget] = useState<Booking | null>(null);
   const [permanentDeleting, setPermanentDeleting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
 
   // Editable form fields
   const [editStatus, setEditStatus] = useState<string>("Pending");
@@ -648,6 +650,34 @@ export function BookingsModule() {
     }
   }
 
+  // One-shot, idempotent import of legacy Supabase bookings into Turso.
+  // Server-side the backend has both credentials — see POST
+  // /api/admin/bookings/sync-supabase. Safe to re-run: newer Turso edits win
+  // and trashed rows are never resurrected.
+  async function importFromSupabase() {
+    setSyncing(true);
+    try {
+      const res = await adminJson<{
+        message: string;
+        result: {
+          sourceCount: number;
+          inserted: number;
+          updated: number;
+          skipped: number;
+          failed: number;
+        };
+      }>(`/api/admin/bookings/sync-supabase`, { method: "POST" });
+      toast.success(res.message || "Import finished", {
+        description: `${res.result.inserted} new · ${res.result.updated} updated · ${res.result.skipped} unchanged`,
+      });
+    } catch (err: any) {
+      toast.error(err?.message || "Import from Supabase failed");
+    } finally {
+      setSyncing(false);
+      load(); // full (non-silent) reload — counts + both views
+    }
+  }
+
   function exportCsv() {
     const rows = [
       [
@@ -736,6 +766,21 @@ export function BookingsModule() {
               aria-label="Refresh bookings"
             >
               <RefreshCw className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 gap-1.5 px-2"
+              onClick={importFromSupabase}
+              disabled={syncing}
+              title="Import bookings from the legacy Supabase database into Turso (idempotent — safe to re-run)"
+            >
+              {syncing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <DatabaseBackup className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden sm:inline">Import from Supabase</span>
             </Button>
           </div>
         </div>
