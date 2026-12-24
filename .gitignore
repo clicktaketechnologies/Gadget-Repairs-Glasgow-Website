@@ -57,3 +57,6 @@ db/turso-bookings.db*
 
 # but allow the example template
 !.env.example
+
+# agent tool scratch output (never commit)
+tool-results/
