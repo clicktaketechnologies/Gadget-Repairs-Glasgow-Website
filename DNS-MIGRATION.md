@@ -22,7 +22,7 @@ infrastructure with **zero downtime**.
 |------|------|-------|-----|
 | `@` (apex) | `A` | Firebase Hosting IPs (see below) | 3600 |
 | `www` | `CNAME` | `gadget-repairs-glasgow.web.app` | 3600 |
-| `api` (optional) | `CNAME` | `gadget-repairs-glasgow-website.onrender.com` | 3600 |
+| `api` (optional) | `CNAME` | `gadgetrepairsglasgow.onrender.com` | 3600 |
 
 Firebase Hosting IPs (apex `A` records — copy all of them):
 ```
@@ -46,7 +46,7 @@ to roll back if anything breaks.
 
 Follow `DEPLOY.md` §2. Confirm:
 ```
-curl https://gadget-repairs-glasgow-website.onrender.com/api/health
+curl https://gadgetrepairsglasgow.onrender.com/api/health
 → {"status":"ok",...}
 ```
 
@@ -121,7 +121,7 @@ curl https://www.gadgetrepairsglasgow.co.uk/api/public/bootstrap
 → {"branding":{...},"settings":{...}}
 ```
 
-If not, set `NEXT_PUBLIC_API_BASE=https://gadget-repairs-glasgow-website.onrender.com`
+If not, set `NEXT_PUBLIC_API_BASE=https://gadgetrepairsglasgow.onrender.com`
 and rebuild — the frontend will call the Render backend directly (CORS is
 already configured to allow the Firebase origin in `next.config.ts`).
 
@@ -192,7 +192,7 @@ Password, SendGrid, etc.).
 www IN CNAME gadget-repairs-glasgow.web.app.
 
 ; Optional: api subdomain → Render
-api IN CNAME gadget-repairs-glasgow-website.onrender.com.
+api IN CNAME gadgetrepairsglasgow.onrender.com.
 
 ; KEEP existing MX, TXT (SPF/DKIM), SRV records for email
 ```

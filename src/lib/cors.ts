@@ -5,6 +5,11 @@ const ALLOWED_ORIGINS = [
   "https://gadgetrepairsglasgow.co.uk",
   "https://gadget-repairs-glasgow.web.app",
   "https://gadget-repairs-glasgow.firebaseapp.com",
+  // Render backend itself (serves the site + API on the same origin)
+  "https://gadgetrepairsglasgow.onrender.com",
+  // Additional allowed storefront origins
+  "https://www.gadgetdoctorls.co.uk",
+  "https://gadgetdoctorls.co.uk",
   "http://localhost:3000",
   "http://127.0.0.1:3000",
 ];

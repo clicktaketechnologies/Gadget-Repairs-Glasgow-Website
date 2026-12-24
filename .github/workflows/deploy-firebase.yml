@@ -36,7 +36,11 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           # Firebase Hosting cannot proxy /api/** to an external backend —
           # the static export calls the Render backend directly (CORS-configured).
-          NEXT_PUBLIC_API_BASE: https://gadget-repairs-glasgow-website.onrender.com
+          # NEXT_PUBLIC_API_URL is the canonical override read by
+          # src/lib/api-base.ts; NEXT_PUBLIC_API_BASE is kept as a legacy
+          # fallback so older builds/branches keep working.
+          NEXT_PUBLIC_API_URL: https://gadgetrepairsglasgow.onrender.com
+          NEXT_PUBLIC_API_BASE: https://gadgetrepairsglasgow.onrender.com
 
       - name: Deploy to Firebase Hosting
         run: npx firebase-tools deploy --only hosting --token "${{ secrets.FIREBASE_TOKEN }}" --non-interactive

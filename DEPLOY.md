@@ -54,8 +54,8 @@ SPA catch-all rewrite.
    npx prisma db push --accept-data-loss && npm start
    ```
 5. Once deployed, your backend is live at
-   `https://gadget-repairs-glasgow-website.onrender.com`.
-6. Verify with `curl https://gadget-repairs-glasgow-website.onrender.com/api/health` →
+   `https://gadgetrepairsglasgow.onrender.com`.
+6. Verify with `curl https://gadgetrepairsglasgow.onrender.com/api/health` →
    `{"status":"ok",...}`.
 
 ---
@@ -101,7 +101,7 @@ In `firebase.json` add a rewrite so `/api/**` is proxied to Render:
 ```json
 {
   "source": "/api/**",
-  "destination": "https://gadget-repairs-glasgow-website.onrender.com/api/**"
+  "destination": "https://gadgetrepairsglasgow.onrender.com/api/**"
 }
 ```
 
