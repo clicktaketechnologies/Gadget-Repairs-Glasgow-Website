@@ -63,6 +63,7 @@ const NAV_GROUPS: NavGroup[] = [
 ];
 
 const PAGE_TITLES: Record<AdminPage, string> = {
+  "admin-login": "Admin Login",
   "admin-overview": "Overview",
   "admin-bookings": "Bookings",
   "admin-walkin": "Walk-in Customer",

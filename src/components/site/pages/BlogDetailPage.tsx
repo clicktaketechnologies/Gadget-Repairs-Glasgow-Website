@@ -415,4 +415,4 @@ export function BlogDetailPage({ slug }: BlogDetailPageProps) {
   );
 }
 
-export { BlogDetailPage as default, BlogDetailPage };
+export { BlogDetailPage as default };

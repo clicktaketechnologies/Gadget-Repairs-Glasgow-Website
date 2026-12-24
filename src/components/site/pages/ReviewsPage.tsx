@@ -340,4 +340,4 @@ export function ReviewsPage() {
   );
 }
 
-export { ReviewsPage as default, ReviewsPage };
+export { ReviewsPage as default };

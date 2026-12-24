@@ -430,4 +430,4 @@ export function PrivacyPage() {
   );
 }
 
-export { PrivacyPage as default, PrivacyPage };
+export { PrivacyPage as default };

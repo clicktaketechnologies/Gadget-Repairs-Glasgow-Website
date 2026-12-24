@@ -285,4 +285,4 @@ export function BlogPage() {
   );
 }
 
-export { BlogPage as default, BlogPage };
+export { BlogPage as default };

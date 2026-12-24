@@ -160,4 +160,4 @@ export function SeoHead() {
   return null;
 }
 
-export { SeoHead as default, SeoHead };
+export { SeoHead as default };

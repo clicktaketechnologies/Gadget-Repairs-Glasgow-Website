@@ -39,6 +39,11 @@ import { adminJson } from "@/lib/admin-fetch";
 import { slugify, fmtDate } from "@/lib/utils2";
 import { Plus, Pencil, Trash2, Loader2, Save, Newspaper, Star, ImagePlus, Link2, X, Clock, CalendarClock } from "lucide-react";
 import { toast } from "sonner";
+import { STATIC_POSTS } from "@/components/site/staticData";
+
+// Static fallback shown when the API is unreachable and nothing is cached in
+// localStorage (previously referenced an undefined identifier).
+const FALLBACK_POSTS = STATIC_POSTS as unknown as BlogPost[];
 
 interface BlogPost {
   id: string;

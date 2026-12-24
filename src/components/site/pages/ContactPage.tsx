@@ -586,4 +586,4 @@ export function ContactPage() {
   );
 }
 
-export { ContactPage as default, ContactPage };
+export { ContactPage as default };

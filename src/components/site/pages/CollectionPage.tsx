@@ -246,4 +246,4 @@ export function CollectionPage() {
   );
 }
 
-export { CollectionPage as default, CollectionPage };
+export { CollectionPage as default };

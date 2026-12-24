@@ -57,4 +57,4 @@ export function NavLink({
   );
 }
 
-export { NavLink as default, NavLink };
+export { NavLink as default };

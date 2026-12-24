@@ -337,4 +337,4 @@ function AdminPanel({ page }: { page: string }) {
   );
 }
 
-export { AdminApp as default, AdminApp };
+export { AdminApp as default };

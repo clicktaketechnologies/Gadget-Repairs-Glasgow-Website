@@ -32,6 +32,11 @@ import { adminJson } from "@/lib/admin-fetch";
 import { fmtDateTime } from "@/lib/utils2";
 import { Plus, Pencil, Trash2, Loader2, Save, Star } from "lucide-react";
 import { toast } from "sonner";
+import { STATIC_REVIEWS } from "@/components/site/staticData";
+
+// Static fallback shown when the API is unreachable and nothing is cached in
+// localStorage (previously referenced an undefined identifier).
+const FALLBACK_REVIEWS = STATIC_REVIEWS as unknown as Review[];
 
 interface Review {
   id: string;

@@ -170,4 +170,4 @@ export function ServicesPage({ services }: ServicesPageProps) {
   );
 }
 
-export { ServicesPage as default, ServicesPage };
+export { ServicesPage as default };

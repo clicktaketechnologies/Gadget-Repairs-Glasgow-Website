@@ -431,4 +431,4 @@ export function Header() {
   );
 }
 
-export { Header as default, Header };
+export { Header as default };

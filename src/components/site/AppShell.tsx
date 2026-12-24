@@ -59,4 +59,4 @@ export function AppShell() {
   );
 }
 
-export { AppShell as default, AppShell };
+export { AppShell as default };

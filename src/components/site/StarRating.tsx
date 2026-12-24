@@ -62,4 +62,4 @@ export function StarRating({
   );
 }
 
-export { StarRating as default, StarRating };
+export { StarRating as default };

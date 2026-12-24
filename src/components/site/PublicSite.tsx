@@ -78,4 +78,4 @@ export function PublicSite() {
   );
 }
 
-export { PublicSite as default, PublicSite };
+export { PublicSite as default };

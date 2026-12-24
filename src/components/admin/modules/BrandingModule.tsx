@@ -19,6 +19,7 @@ import { Save, Loader2, Plus, Trash2, Palette, Phone, MapPin, Share2, Clock, Bar
 import { toast } from "sonner";
 
 interface Branding {
+  id?: string;
   businessName?: string;
   tagline?: string;
   about?: string;

@@ -510,4 +510,4 @@ export function TrackPage() {
   );
 }
 
-export { TrackPage as default, TrackPage };
+export { TrackPage as default };

@@ -17,4 +17,4 @@ export function Section({
   );
 }
 
-export { Section as default, Section };
+export { Section as default };

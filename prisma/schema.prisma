@@ -146,6 +146,8 @@ model SiteSettings {
   announcementEnabled    Boolean @default(false)
   announcementText       String?
   ticketIdVisible        Boolean @default(true)
+  customHeaderCode       String?
+  customFooterCode       String?
   updatedAt              DateTime @updatedAt
 }
 

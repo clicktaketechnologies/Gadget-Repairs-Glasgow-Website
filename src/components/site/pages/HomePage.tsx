@@ -697,4 +697,4 @@ export function HomePage({ services }: HomePageProps) {
   );
 }
 
-export { HomePage as default, HomePage };
+export { HomePage as default };

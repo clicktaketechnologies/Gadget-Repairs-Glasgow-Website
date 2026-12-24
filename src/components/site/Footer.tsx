@@ -354,4 +354,4 @@ export function Footer() {
   );
 }
 
-export { Footer as default, Footer };
+export { Footer as default };

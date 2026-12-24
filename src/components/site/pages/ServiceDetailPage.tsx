@@ -494,4 +494,4 @@ export function ServiceDetailPage({ slug, services }: ServiceDetailPageProps) {
   );
 }
 
-export { ServiceDetailPage as default, ServiceDetailPage };
+export { ServiceDetailPage as default };

@@ -38,6 +38,11 @@ import { ServiceIcon, SERVICE_ICON_NAMES } from "@/components/admin/ServiceIcons
 import { adminJson } from "@/lib/admin-fetch";
 import { Plus, Pencil, Trash2, Loader2, Save, PackageSearch } from "lucide-react";
 import { toast } from "sonner";
+import { STATIC_SERVICES } from "@/components/site/staticData";
+
+// Static fallback shown when the API is unreachable and nothing is cached in
+// localStorage (previously referenced an undefined identifier).
+const FALLBACK_SERVICES = STATIC_SERVICES as unknown as Service[];
 
 interface Service {
   id: string;
