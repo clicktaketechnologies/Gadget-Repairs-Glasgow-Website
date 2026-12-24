@@ -68,7 +68,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en-GB" suppressHydrationWarning className="overflow-x-hidden">
+      {/* suppressHydrationWarning: browser extensions (e.g. Grammarly) inject
+          attributes like data-gr-ext-installed onto <body> before React
+          hydrates, which would otherwise log a hydration mismatch error. */}
       <body
+        suppressHydrationWarning
         className={`${geistSans.variable} antialiased bg-background text-foreground overflow-x-hidden`}
       >
         {children}

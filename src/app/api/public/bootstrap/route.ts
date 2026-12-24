@@ -7,5 +7,9 @@ export async function GET(req: NextRequest) {
     db.branding.findUnique({ where: { id: "singleton" } }),
     db.siteSettings.findUnique({ where: { id: "singleton" } }),
   ]);
-  return setCorsHeaders(NextResponse.json({ branding, settings }), getOrigin(req));
+  const res = NextResponse.json({ branding, settings });
+  // Branding/settings are editable in the admin panel — responses must never
+  // be cached so updates (e.g. a new logo) appear on every device immediately.
+  res.headers.set("Cache-Control", "no-store");
+  return setCorsHeaders(res, getOrigin(req));
 }
